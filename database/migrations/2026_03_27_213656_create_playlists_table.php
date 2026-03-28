@@ -19,6 +19,8 @@ return new class extends Migration
             $table->string('thumbnail')->nullable();
             $table->string('channel_name');
             $table->string('category');
+            $table->integer('video_count')->default(0);
+            $table->string('duration')->nullable();
             $table->timestamps();
         });
     }

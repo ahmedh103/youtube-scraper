@@ -3,45 +3,26 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class AIService
 {
     public function generateTitles($category)
     {
-        $url = 'https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent?key=' . env('GEMINI_API_KEY');
+        $prompt = "Generate 15 YouTube course titles for '$category'. Return ONLY a JSON array of strings. Example: ['Title 1', 'Title 2']";
+
+        $url = 'https://generativelanguage.googleapis.com/v1/models/gemini-2.0-flash:generateContent?key=' . env('GEMINI_API_KEY');
 
         $response = Http::post($url, [
-            'contents' => [
-                [
-                    'parts' => [
-                        ['text' => "Generate a plain list of 15 short, catchy YouTube course titles about $category. One title per line. No numbers, no bolding, no extra text."]
-                    ]
-                ]
-            ]
+            'contents' => [['parts' => [['text' => $prompt]]]]
         ]);
 
         $data = $response->json();
+        Log::info(json_encode($data));
+        $rawText = $data['candidates'][0]['content']['parts'][0]['text'] ?? '[]';
 
-        if (!isset($data['candidates'][0]['content']['parts'])) {
-            return [];
-        }
+        $cleanJson = preg_replace('/```json|```/', '', $rawText);
 
-        // Combine all parts into one string (sometimes the AI splits the response)
-        $text = '';
-        foreach ($data['candidates'][0]['content']['parts'] as $part) {
-            $text .= $part['text'] ?? '';
-        }
-
-        // 1. Split by new lines
-        // 2. Remove Markdown characters like "*" or "-"
-        // 3. Trim whitespace
-        // 4. Remove empty lines
-        $titles = explode("\n", $text);
-
-        $cleanTitles = array_map(function ($title) {
-            return trim(str_replace(['*', '-', '#'], '', $title));
-        }, $titles);
-
-        return array_filter($cleanTitles, 'strlen');
+        return json_decode($cleanJson, true) ?? [];
     }
 }

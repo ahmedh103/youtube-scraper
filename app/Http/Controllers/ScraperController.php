@@ -1,53 +1,41 @@
 <?php
+
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
-use App\Services\AIService;
-use App\Services\YouTubeService;
 use App\Models\Playlist;
+use App\Jobs\ProcessScraper;
+use Illuminate\Support\Facades\DB;
 
 class ScraperController extends Controller
 {
-    protected $ai;
-    protected $youtube;
-
-    public function __construct(AIService $ai, YouTubeService $youtube)
+    public function index(Request $request)
     {
-        $this->ai = $ai;
-        $this->youtube = $youtube;
-    }
+        $isProcessing = DB::table('jobs')->exists();
 
-    public function index()
-    {
-        $playlists = Playlist::latest()->get();
-        return view('index', compact('playlists'));
+        $categoriesStats = Playlist::selectRaw('TRIM(category) as category_name, count(*) as total')
+            ->groupBy('category_name')
+            ->get();
+
+        $query = Playlist::latest();
+
+        if ($request->filled('category') && $request->category !== 'all') {
+            $query->whereRaw('TRIM(category) = ?', [trim($request->category)]);
+        }
+
+        $playlists = $query->paginate(12)->withQueryString();
+
+        return view('index', compact('playlists', 'categoriesStats', 'isProcessing'));
     }
 
     public function fetch(Request $request)
     {
-        $categories = explode("\n", $request->categories);
-
-        foreach ($categories as $category) {
-            $titles = $this->ai->generateTitles(trim($category));
+        $request->validate(['categories' => 'required|string']);
         
-            foreach ($titles as $title) {
-                $results = $this->youtube->searchPlaylists($title);
+        $categories = array_filter(array_map('trim', explode("\n", $request->categories)));
 
-                foreach ($results as $item) {
-                    Playlist::updateOrCreate(
-                        ['playlist_id' => $item['id']['playlistId']],
-                        [
-                            'title' => $item['snippet']['title'],
-                            'description' => $item['snippet']['description'],
-                            'thumbnail' => $item['snippet']['thumbnails']['medium']['url'] ?? '',
-                            'channel_name' => $item['snippet']['channelTitle'],
-                            'category' => $category,
-                        ]
-                    );
-                }
-            }
-        }
+        ProcessScraper::dispatch($categories);
 
-        return redirect('/');
+        return redirect('/')->with('status', 'جاري العمل في الخلفية...');
     }
 }
